@@ -1,0 +1,424 @@
+
+---
+title: "Activity 10: Statistical reasoning 2: multiple regression"
+subtitle: Feb. 9th, 2026, Calvin Munson
+format: pdf
+---
+Piper Miller & Veronika Watkins & Alina Milevsky 
+
+Welcome! This is the second statistical reasoning activity. We will learn how to implement multiple regression models using the `brms` package, specifically additive models, and get more practice interpreting coefficients.
+
+The goals of this activity are to 1) understand how to interpret output from an additive multiple regression model and 2) understand how adding additional predictor variables to a model may change your interpretation of other predictor variables.
+
+------------------------------------------------------------------------
+
+You will submit one output for this activity:
+
+1.  A **PDF** of a rendered Quarto document with all of your R code. Please create a new Quarto document (e.g. don't use this `README.qmd`), include all of the code that appears in this document, in addition to adding your own code and **answers to all of the questions** in the "Q#" sections. Submit this through Gradescope.
+
+*If you have trouble submitting as a PDF, please ask Calvin or Malin for help. If we still can't solve it, you can submit the .qmd file instead.*
+
+A reminder: **Please label the code** in your final submission in two ways: 1) denote your answers to each question using headers that correspond to the question you're answering and 2) thoroughly "comment" your code: remember, this means annotating your code directly by typing descriptions of what each line does after a `#`. This will help future you!
+
+------------------------------------------------------------------------
+
+Let's start by reading in the relevant packages
+
+```{r}
+library(brms) # for statistics
+library(tidyverse) # for data wrangling
+library(ggeffects) # for  prediction plots
+library(palmerpenguins) # data we'll be using
+
+```
+
+------------------------------------------------------------------------
+
+# 1. Multiple regression
+
+The natural world is complex, and more often than not, there are multiple variables that influence a given response that we measure. Think about tomatoes in your garden: you could measure how many tomatoes your plants produce as a function of how much you water them. But what about how much sunlight your plants get? Water and sunlight are probably both important in determining how many tomatoes grow on your plant. To account for this, we use **multiple regression**.
+
+Multiple regression is when we want to put more than one predictor variable into our model. The model equation would thus look something like this:
+
+$$y = intercept + slope_1 \times variable_1 + slope_2 \times variable_2$$
+
+We're going to demonstrate how to use multiple regression on the palmer penguins dataset. First, though, we are going to start off with some refresher on interpreting a simpler linear regression
+
+------------------------------------------------------------------------
+
+## 1.1 Refresh on coefficients
+
+Let's run a univariate linear regression of `flipper length ~ body mass` across all penguins in the dataset.
+
+First, let's fetch and plot the data.
+
+```{r}
+penguins <- palmerpenguins::penguins
+#put the data in our enviornment 
+```
+
+```{r}
+penguins %>% 
+  ggplot(aes(x = body_mass_g,
+             y = flipper_length_mm)) +
+  geom_point() +
+  # Add a geom_smooth with an "lm" line for visualization
+  geom_smooth(method = "lm")
+#plotted body mass vs flipper length 
+```
+
+------------------------------------------------------------------------
+
+Next, let's run the model, just like in last activity.
+
+```{r}
+# flipper length by body mass model
+m.flip.mass <- 
+  brm(data = penguins, # Give the model the penguins data
+      # Choose a gaussian (normal) distribution
+      family = gaussian,
+      # Specify the model here. 
+      flipper_length_mm ~ 1 + body_mass_g, #do not need to include the 1, but is helpful to include 
+      # Here's where you specify parameters for executing the Markov chains
+      # We're using similar to the defaults, except we set cores to 4 so the analysis runs faster than the default of 1
+      iter = 2000, warmup = 1000, chains = 4, cores = 4,
+      # Setting the "seed" determines which random numbers will get sampled.
+      # In this case, it makes the randomness of the Markov chain runs reproducible 
+      # (so that both of us get the exact same results when running the model)
+      seed = 4,
+      # Save the fitted model object as output - helpful for reloading in the output later
+      file = "output/m.flip.mass")
+#my code wouldn't run, I just had to add a folder named 'output' in my files 
+```
+
+------------------------------------------------------------------------
+
+Next, let's assess the model fitting by looking at Rhat: Rhat is 1 - looks good!
+
+```{r}
+summary(m.flip.mass) #rhat looks good since it equals one 
+```
+
+------------------------------------------------------------------------
+
+Next up for assessing the model, let's look at the posterior distributions and model chains. Remember, we're looking for three things:
+
+1.  Are the posterior samples on the left each a smooth distribution, with one clean peak, or do they have multiple clear peaks? The latter is a bad sign. They look good in this case.
+2.  Are the four chains on the overlapping each other, or are they clearly separate? The latter is a bad sign. We again look good in this case.
+3.  Are the four chains flat, or is there a clear trend up or down? The latter is a bad sign. We again look good in this case.
+
+```{r}
+plot(m.flip.mass) #all have one clear peak, all four chains are overlapping and their is clear trend up and down, looks good!!
+```
+
+------------------------------------------------------------------------
+
+Now let's dig into the actual results by examining the parameter estimates. We can look at the posterior plots (above) and look at the parameter estimates and 95% compatibility intervals from the model summary:
+
+```{r}
+summary(m.flip.mass)
+```
+
+### Q1.1: What is the effect of body mass on flipper length?
+
+a)  What is the magnitude of the relationship between body mass and flipper length (e.g. the slope)? Report your result using the units of these variables.
+#for every one gram increase in body size, flipper length increases 0.02mm. 
+
+b)  Do a quick visual estimate of the slope from the ggplot graph at the beginning (e.g. take two points and calculate the difference in y divided by the difference in x). What is your estimate? To what extent does the model's slope effect match up with your slope from the ggplot?
+#We think the slope about 1.2. The actual slope is 0.02 which is not reflected on the plot.  
+
+------------------------------------------------------------------------
+
+### Q1.2: Can we claim that this effect is different from zero?
+
+Using what you learned last class, interpret whether the slope seems to have a low or high probability of being different from zero. What do you conclude? Why or why not do you reach this conclusion?
+#The slope has a high probability of being different than zero. The 95% CI do not straddle zero, suggesting that given our model that effect of body mass on flipper length is different than zero. 
+------------------------------------------------------------------------
+
+### Q1.3: What is the probability that the slope is different from zero?
+
+Let's also do this calculation more precisely by adding up the fraction of the posterior that is greater than zero.
+#The probablitily the slope is different from zero is 1. 
+```{r}
+as_draws_df(m.flip.mass) |> # extract the posterior samples from the model estimate
+  select(b_body_mass_g) |> # pull out the latitude samples from all 4 chains. we'll get a warning that we can ignore.
+  summarize(p_slope_greaterthan_zero = sum(b_body_mass_g > 0)/length(b_body_mass_g))
+
+```
+
+Look at the output from the code you just ran and report the probability that the slope is different from zero.
+
+------------------------------------------------------------------------
+
+## 1.2 Additive models
+
+Now it's time to get into multiple regression. In particular, we are going to use additive multiple regression models. Writing an additive model tells the model that the 2+ predictor variables don't influence one another's effect on the response (more on an alternate to additive models below).
+
+Let's start by plotting a new set of variables. Now we're asking: What is the effect of bill length on bill depth among the penguins in the dataset?
+
+Let's plot the data first
+
+```{r}
+penguins %>% 
+  ggplot(aes(x = bill_length_mm,
+             y = bill_depth_mm)) +
+  geom_point() +
+  # Let's add in a basic lm just to visualize
+  geom_smooth(method = "lm")
+#graph of bill depth vs bill length 
+```
+
+### Q1.4: Does bill length seem to have an effect on bill depth?
+
+Qualitatively, does bill length seem to have a positive, negative, or no effect on bill depth?
+#Bill length seems to have a negative effect on bill depth. 
+
+------------------------------------------------------------------------
+
+### Run a normal univariate model
+
+Now let's test this by running a normal univariate model with these two variables:
+
+```{r}
+# flipper length by body mass model
+m.depth.length <- 
+  brm(data = penguins, # Give the model the penguins data
+      # Choose a gaussian (normal) distribution
+      family = gaussian,
+      # Specify the model here. 
+      bill_depth_mm ~ 1 + bill_length_mm,
+      # Here's where you specify parameters for executing the Markov chains
+      # We're using similar to the defaults, except we set cores to 4 so the analysis runs faster than the default of 1
+      iter = 2000, warmup = 1000, chains = 4, cores = 4,
+      # Setting the "seed" determines which random numbers will get sampled.
+      # In this case, it makes the randomness of the Markov chain runs reproducible 
+      # (so that both of us get the exact same results when running the model)
+      seed = 4,
+      # Save the fitted model object as output - helpful for reloading in the output later
+      file = "output/m.depth.length")
+```
+
+------------------------------------------------------------------------
+
+### Assess and interpret the univariate model
+
+```{r}
+summary(m.depth.length) #rhat equals 1
+```
+
+```{r}
+plot(m.depth.length) #all of them look good 
+```
+
+The Rhat, posterior distributions, and chains look good, so we can say that our model ran well.
+
+------------------------------------------------------------------------
+
+### Q1.5 Write a couple "results section" sentences with your conclusions about whether bill length is associated with bill depth given this model.
+
+Include the estimate for the slope and it's biological interpretation, as well as whether or not this slope seems different from zero (and why you think that).
+#We found that bill depth decreased with bill length with an decrease of 0.09mm of bill depth per 1 mm of bill length. Our 95% credible intervals were between -0.12 and -0.05 mm, suggesting that given our model, the effect of bill length on bill depth is different from zero.
+------------------------------------------------------------------------
+
+### Run the same model with species as a second predictor
+
+Time to do multiple regression!! From our past experience, we know that there's more to this penguin story. In fact, there are three separate species of penguins here. Let's modify our question to be:
+
+*Does bill length influence bill depth and does bill depth differ with penguin species?*
+
+To answer this question, we need to turn to multiple regression, where we will add in `species` as a variable to our model. We are simply going to add in the `species` column to our model from above. We are also going to change the "intercept" to 0; this will allow for a bit easier interpretation of the effect of the categorical variable of `species.`
+
+```{r}
+# flipper length by body mass model
+m.depth.length.species <- 
+  brm(data = penguins, # Give the model the penguins data
+      # Choose a gaussian (normal) distribution
+      family = gaussian,
+      # Specify the model here. 
+      bill_depth_mm ~ 0 + bill_length_mm + species,
+      # Here's where you specify parameters for executing the Markov chains
+      # We're using similar to the defaults, except we set cores to 4 so the analysis runs faster than the default of 1
+      iter = 2000, warmup = 1000, chains = 4, cores = 4,
+      # Setting the "seed" determines which random numbers will get sampled.
+      # In this case, it makes the randomness of the Markov chain runs reproducible 
+      # (so that both of us get the exact same results when running the model)
+      seed = 4,
+      # Save the fitted model object as output - helpful for reloading in the output later
+      file = "output/m.depth.length.species")
+
+```
+
+------------------------------------------------------------------------
+
+### Q1.6 Assess the model: did it run correctly?
+
+Assess the model using Rhat, the posterior distributions, and the plot of chains: did it run well?
+
+```{r}
+summary(m.depth.length.species) #rhat equals 1.01, not 1!!
+```
+
+```{r}
+plot(m.depth.length.species) #these don't look very good 
+```
+
+------------------------------------------------------------------------
+
+### Interpret an additive model
+
+Ok, now let's dig into the model output and interpret our first additive multiple regression.
+
+```{r}
+summary(m.depth.length.species)
+```
+
+------------------------------------------------------------------------
+
+#### The effect of species (a categorical variable)
+
+You'll notice that added to the table is not a single "Species" coefficient estimate, but three coefficient estimates: one for each factor in our `species` column. Our model is a model of `bill depth ~ bill length` with *three separate intercepts*, one for each of the three species. We haven't really talked about intercepts in the activities, but intercepts are the y-value when the x-value equals zero. This isn't super biologically meaningful in that sense (because the bill width of a penguin will almost certainly not be 10.65 when the bill length equals 0...), BUT, in an additive model, it tells us the relative differences between the different factor levels across all values of your other variable. *In other words, it tells us the differences in bill width between species.*
+
+For instance, the value for Gentoo is 5.55, for Chinstrap it's 8.73, and for Adelie it's 10.64. Let's directly compare Adelie and Chinstrap. This means that for any given bill length, Adelie penguins have `10.64 - 8.73 =` 1.91mm deeper bills than Chinstraps. Similarly, Adelie penguins have `10.64 - 5.55 =` 5.09mm deeper bills than Gentoo penguins.
+
+Let's graph our data using ggplot to get a sense of this difference, but this time, with penguin species assigned to color.
+
+```{r}
+penguins %>% 
+  ggplot(aes(x = bill_length_mm,
+             y = bill_depth_mm,
+             color = species)) +
+  geom_point() +
+  geom_smooth(method = "lm") #graphed, each color is different species, all increases 
+
+```
+
+#### Q1.7 Visually measure differences in bill depth between species
+
+Visually measure differences in bill depth between species; choose a region of the x-axis which has data for all three species (e.g. around 45mm). Estimate the difference in bill depth (the y-axis) between a) Adelie and Chinstrap and b) Adelie and Gentoo. Are those differences consistent with the differences that we calculated from the model?
+#We picked around 45mm. The difference between Adeline and Chinstrap is 1.5mm and the difference between Adeline and Gentoo is 5mm. These differences are pretty consistent with the differences we calculated from the model. 
+------------------------------------------------------------------------
+
+#### The effect of bill length
+
+Now let's move on to interpreting the slope, which in this case is the effect of `bill length`.
+
+The model output gave us a slope estimate of 0.20, which we interpret as: for every 1mm of bill length, bill depth increases by 0.20mm. The 95% credible intervals are between 0.16 and 0.23, indicating that we can be confident that zero is not consistent with our model's estimate of slope.
+
+**This is an additive model**, which means that that the effect of one predictor is treated as independent of other predictors. Rephrased, this means that this model structure assumes that the effect of bill length on bill depth *will not differ between species*. If we think of this graphically, it means that this model forces each species to have the exact same slope. In our example, this seems like a fine assumption: in the graph above, notice that the slopes that geom_smooth() puts on the graph are basically parallel (parallel lines = equal slopes). If we feel that the slope should actually be different for each species, then we would use an *interactive model* instead of an *additive model*, but don't worry about that - we'll get to that later in the quarter!
+
+------------------------------------------------------------------------
+
+### Q1.8 Describe how your conclusions changed between running the univariate regression and the multiple regression
+
+How did adding `species` change the results of our model? Fill in the blanks in the paragraph below and add a couple sentences at the end explaining how your interpretation of the effect of `bill length` on `bill depth` changed upon adding `species`.
+
+#The results from the univariate regression of `bill depth ~ bill length` indicate that the effect of bill length on bill depth was a change of -0.09mm of bill depth for every 1mm of bill length. When we add in `species`, the results from the multivariate regression of `bill depth ~ bill length + species` indicate that the effect of bill length on bill depth was a change of 0.2mm of bill depth for every 1mm of bill length. When running the univariate regression we got a negative slope but when running the multivariate regression, we got a positive slope. There became a clear correlation when species was added in the regression model. 
+
+------------------------------------------------------------------------
+
+#### Plot predictions (not working as expected)
+
+```{r}
+# compatibility interval. the shows uncertainty in the average response.
+confm.depth.length.species <- predict_response(m.depth.length.species,
+                                               condition = c(bill_length_mm = 0,
+                                                             species = c(penguins$species %>% unique())))
+confm.depth.length.species
+plot(confm.depth.length.species, show_data = TRUE) 
+
+```
+
+```{r}
+# prediction interval. this shows uncertainty in the data around the average response.
+confm.depth.length.species <- predict_response(m.depth.length.species, interval = 'prediction')
+plot(confm.depth.length.species, show_data = TRUE)
+```
+
+------------------------------------------------------------------------
+
+# 2. Run multiple regression on Iris data
+
+Now it's your turn. We're going to use the Iris flower trait data to ask the question: Does flower petal length vary with sepal length and with species of iris?
+
+```{r}
+iris <- datasets::iris #loaded in the data 
+```
+
+------------------------------------------------------------------------
+
+### Q2.1 Make a hypothesis
+
+#As sepal length increases, petal length will increase because the sepals protect the pedals so they should be similar length. We do think species will be an important factor. 
+
+*Before* you look at the data, what direction of an effect do you expect? Why? Also, do you think species will be an important factor? Please write 1-2 sentences.
+```{r}
+head(iris)
+```
+
+------------------------------------------------------------------------
+
+### Q2.2 Graph the data
+
+Graph petal length on the y-axis and include sepal length on the x and species of iris as the point color.
+```{r}
+iris %>% 
+  ggplot(aes(x = Sepal.Length, y = Petal.Length, color = Species))+
+  geom_point()+
+  geom_smooth(method = "lm")
+```
+
+------------------------------------------------------------------------
+
+### Q2.3 Set up and run a model
+
+Set up and run an additive multiple regression model that answers the question above.
+```{r}
+# iris sepal and petal length regression model 
+m.iris.length <- 
+  brm(data = iris, # Give the model the iris data
+      # Choose a gaussian (normal) distribution
+      family = gaussian,
+      # Specify the model here. 
+      Petal.Length ~ 0 + Sepal.Length + Species,
+      # Here's where you specify parameters for executing the Markov chains
+      # We're using similar to the defaults, except we set cores to 4 so the analysis runs faster than the default of 1
+      iter = 2000, warmup = 1000, chains = 4, cores = 4, #keeping these the same 
+      # Setting the "seed" determines which random numbers will get sampled.
+      # In this case, it makes the randomness of the Markov chain runs reproducible 
+      # (so that both of us get the exact same results when running the model)
+      seed = 4,
+      # Save the fitted model object as output - helpful for reloading in the output later
+      file = "output/m.iris.length")
+
+```
+
+
+------------------------------------------------------------------------
+
+### Q2.4 Assess the model
+
+Assess whether the model ran correctly by looking at R hat, the chains, and the posterior distributions. Describe your thought process about whether the model ran correctly in 1-2 sentences.
+```{r}
+plot(m.iris.length)
+summary(m.iris.length)
+```
+#The model ran okay. The rhat is between 1 and 1.01. The chains are a bit flat and the posterior distrubutions are single peaked but not by much. 
+------------------------------------------------------------------------
+
+### Q2.5 Interpret the model
+
+Interpret your model by answering:
+
+1.  What is the effect of sepal length on petal length? Remember to describe the effect using the units to make it biologically meaningful. Is the effect reasonably different from zero? How do you know?
+#For every 1mm increase in petal length, there is a 0.63mm increase in sepal length. The effect is reasonably different from zero since the 95% CI does not straddle zero. It is between 0.54 and 0.72. 
+2.  How does petal length vary with species?
+# For setosa, there is a -1.7mm decrease in sepal length per 1mm of petal length. For versicolor, there is a 0.51mm increase in sepal length per 1mm of petal length. For virginica, there is a 1.39mm increase in sepal length per 1mm of petal length. 
+
+------------------------------------------------------------------------
+
+### Q2.6 Write a small results paragraph
+
+Including the information from Q2.6, write 2-3 sentences as if you were writing the results section of a scientific paper. Include a conclusion sentence that summarizes your finding.
+#For every 1mm increase in petal length, there is a 0.63mm increase in sepal length. The effect is reasonably different from zero since the 95% CI does not straddle zero. It is between 0.54 and 0.72. For each species, there are varying slopes meaning species is an important factor in this data. The test we ran was conclusive but we did have some varying rhats. 
+------------------------------------------------------------------------
+
